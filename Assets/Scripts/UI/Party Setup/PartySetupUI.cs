@@ -1,7 +1,8 @@
-using System.Collections;
+using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using static Facade;
 
 public class PartySetupUI : BasicSingleton<PartySetupUI>
@@ -9,17 +10,18 @@ public class PartySetupUI : BasicSingleton<PartySetupUI>
     [SerializeField] OptimizedCanvas canvas;
 
     [SerializeField] CharacterPanelSlot[] partySlots;
-    [SerializeField] CharacterPanelSlot[] characterSlots;
     [SerializeField] CharacterPanelSlot[] enemySlots;
 
     [SerializeField] PartyPanelUI[] partyPanels;
     [SerializeField] EnemyPanelUI[] enemyPanels;
 
-    List<CharacterPanelUI> characterPanels = new();
+    [SerializeField] ScrollRect rosterScroll;
+    [SerializeField] CharacterPanelSlot rosterSlotPrefab;
+    [SerializeField] CharacterPanelUI panelPrefab;
 
-    [SerializeField] GameObject panelPrefab;
+    readonly List<CharacterPanelSlot> rosterSlots = new();
 
-    public System.Action OnPartyStateChanged;
+    public Action OnPartyStateChanged;
 
     [ContextMenu(nameof(Initialize))]
     public void Initialize()
@@ -29,14 +31,7 @@ public class PartySetupUI : BasicSingleton<PartySetupUI>
             partySlots[i].InitializeWithOccupant(partyPanels[i], i);
         }
 
-        int slotsOccupied = 0;
-        for (int i = 0; i < PlayerData.MaggotStates.Count && i < characterSlots.Length; i++)
-        {
-            var newPanel = Instantiate(panelPrefab, characterSlots[slotsOccupied].transform).GetComponent<CharacterPanelUI>();
-            characterPanels.Add(newPanel);
-            characterSlots[slotsOccupied].InitializeWithOccupant(newPanel, i);
-            slotsOccupied++;
-        }
+        PopulateRoster();
 
         for (int i = 0; i < enemyPanels.Length; i++)
         {
@@ -46,25 +41,87 @@ public class PartySetupUI : BasicSingleton<PartySetupUI>
         OnPartyStateChanged?.Invoke();
 
         canvas.Show();
+        Canvas.ForceUpdateCanvases();
+        rosterScroll.StopMovement();
+        rosterScroll.verticalNormalizedPosition = 1;
+    }
+
+    void PopulateRoster()
+    {
+        int count = PlayerData.MaggotStates.Count;
+        for (int i = rosterSlots.Count - 1; i >= count; i--)
+        {
+            var slot = rosterSlots[i];
+            slot.gameObject.SetActive(false);
+            Destroy(slot.gameObject);
+            rosterSlots.RemoveAt(i);
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (i < rosterSlots.Count)
+            {
+                rosterSlots[i].CharacterPanel.InitializeWithIndex(i);
+                continue;
+            }
+
+            var slot = Instantiate(rosterSlotPrefab, rosterScroll.content);
+            // The slot's EventTrigger would consume wheel events over unloaded cards.
+            slot.GetComponent<EventTrigger>().enabled = false;
+            slot.SlotType = CharacterPanelSlot.CharacterSlotType.Character;
+            var panel = Instantiate(panelPrefab, slot.transform);
+            slot.InitializeWithOccupant(panel, i);
+            rosterSlots.Add(slot);
+        }
+    }
+
+    public void ScrollRoster(PointerEventData eventData)
+    {
+        rosterScroll.OnScroll(eventData);
+    }
+
+    public CharacterPanelSlot GetDropSlot(Vector2 screenPosition)
+    {
+        var slot = FindSlotAt(partySlots, screenPosition);
+        return slot ? slot : FindSlotAt(enemySlots, screenPosition);
+    }
+
+    static CharacterPanelSlot FindSlotAt(CharacterPanelSlot[] slots, Vector2 screenPosition)
+    {
+        foreach (var slot in slots)
+        {
+            if (RectTransformUtility.RectangleContainsScreenPoint((RectTransform)slot.transform, screenPosition))
+            {
+                return slot;
+            }
+        }
+
+        return null;
     }
 
     public void TogglePartyStatusForMaggotAtIndex(int index)
     {
-        var partyList = PlayerData.Party.ToList();
-        var i = partyList.IndexOf(index);
-        if (i > -1)
+        if (index < 0) return;
+
+        var party = PlayerData.Party;
+        int currentSlot = Array.IndexOf(party, index);
+        if (currentSlot >= 0)
         {
-            PlayerData.Party[i] = -1;
+            party[currentSlot] = -1;
         }
         else
         {
-            PlayerData.Party[partyList.IndexOf(-1)] = index;
+            int emptySlot = Array.IndexOf(party, -1);
+            if (emptySlot < 0) return;
+            party[emptySlot] = index;
         }
         OnPartyStateChanged?.Invoke();
     }
 
     public void SetMaggotAtPartySlot(int maggot, CharacterPanelSlot slot)
     {
+        if (Array.IndexOf(PlayerData.Party, maggot) >= 0) return;
+
         var partyIndex = slot.CharacterPanel.PanelIndex;
         PlayerData.Party[partyIndex] = maggot;
         OnPartyStateChanged?.Invoke();

@@ -1,6 +1,6 @@
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.AddressableAssets;
 using static Facade;
@@ -9,9 +9,7 @@ public abstract class BaseFacePanelUI : MonoBehaviour
 {
     [SerializeField] FacePanelShared shared;
 
-    protected float minDragDistance => shared.MinDragDistance;
-    protected float dragDistance;
-    protected bool dragging;
+    float DragThreshold => Mathf.Max(shared.MinDragDistance, EventSystem.current.pixelDragThreshold);
     protected float minHoldTime => shared.MinHoldTime;
     protected float holdTime;
 
@@ -25,37 +23,16 @@ public abstract class BaseFacePanelUI : MonoBehaviour
 
     protected CharacterPanelSlot parentSlot;
 
-    protected List<CharacterPanelSlot> hoveredSlots = new List<CharacterPanelSlot>();
-    protected CharacterPanelSlot ClosestHoveredSlot
-    {
-        get
-        {
-            float closestDist = float.MaxValue;
-            CharacterPanelSlot closest = null;
-            foreach (var slot in hoveredSlots)
-            {
-                var dist = Vector3.Distance(transform.position, slot.transform.position);
-                if (dist < closestDist) 
-                {
-                    closest = slot;
-                    closestDist = dist;
-                }
-            }
-            return closest;
-        }
-    }
-
     protected Image profileGraphic => shared.ProfileGraphic;
     protected Image classGraphic => shared.ClassGraphic;
     protected Image healthBar => shared.HealthBar;
 
     protected CanvasGroup inPartyCG => shared.InPartyCG;
 
-    protected bool pointerDown;
-    protected bool canMove;
-
-    protected Vector3 lastMousePos;
-    protected Vector3 dragOffset;
+    bool pointerDown;
+    bool dragging;
+    Vector3 pressPosition;
+    Vector3 dragOffset;
 
     protected int panelIndex;
     public int PanelIndex => panelIndex;
@@ -69,37 +46,20 @@ public abstract class BaseFacePanelUI : MonoBehaviour
     {
         if (!pointerDown) return;
 
-        if (parentSlot.SlotType == CharacterPanelSlot.CharacterSlotType.Character)
+        var mousePosition = Input.mousePosition;
+        if (!dragging && Vector3.Distance(mousePosition, pressPosition) >= DragThreshold)
         {
-            //if (partySetup.IsPanelInParty(this)) canMove = false;
+            TryStartDrag();
         }
-
-        if (canMove)
-        {
-            transform.position = Input.mousePosition + dragOffset;
-        }
-        else
-        {
-            dragDistance += Vector3.Distance(Input.mousePosition, lastMousePos);
-            if (dragDistance >= minDragDistance)
-            {
-                TryStartDrag();
-            }
-
-            holdTime += Time.deltaTime;
-
-            if (holdTime >= minHoldTime)
-            {
-                // Open Character Showcase
-            }
-            lastMousePos = Input.mousePosition;
-        }
+        if (dragging) transform.position = mousePosition + dragOffset;
+        holdTime += Time.deltaTime;
     }
 
     protected virtual void TryStartDrag()
     {
         dragging = true;
-        canMove = true;
+        transform.SetParent(partySetup.transform, true);
+        transform.SetAsLastSibling();
     }
 
     protected virtual IEnumerator LoadMaggot(PlayerSave.MaggotState state, string GUID)
@@ -130,62 +90,30 @@ public abstract class BaseFacePanelUI : MonoBehaviour
     {
         pointerDown = true;
         dragging = false;
-        transform.SetParent(partySetup.transform);
-        dragOffset = transform.position - Input.mousePosition;
-        lastMousePos = Input.mousePosition;
-        dragDistance = 0;
+        pressPosition = Input.mousePosition;
+        dragOffset = transform.position - pressPosition;
         holdTime = 0;
     }
 
-    public virtual void OnReleaseOverHoveredSlot() { }
-    public virtual void OnReleaseOverNoSlot() { }
+    protected virtual void OnDrop(CharacterPanelSlot slot) { }
 
     public virtual void OnTap() { }
 
     public void PointerUp()
     {
+        if (!pointerDown) return;
         pointerDown = false;
-        canMove = false;
 
         if (dragging)
         {
-            if (ClosestHoveredSlot)
-            {
-                OnReleaseOverHoveredSlot();
-            }
-            else
-            {
-                OnReleaseOverNoSlot();
-            }
-
-            transform.SetParent(parentSlot.transform);
-            transform.position = parentSlot.transform.position;
+            transform.SetParent(parentSlot.transform, false);
+            ((RectTransform)transform).anchoredPosition = Vector2.zero;
             dragging = false;
+            OnDrop(partySetup.GetDropSlot(Input.mousePosition));
         }
-        else
+        else if (holdTime < minHoldTime && Vector3.Distance(Input.mousePosition, pressPosition) < DragThreshold)
         {
-            if (holdTime < minHoldTime)
-            {
-                OnTap();
-            }
-        }
-
-        hoveredSlots.Clear();
-    }
-
-    private void OnTriggerEnter2D(Collider2D collision)
-    {
-        if (collision.attachedRigidbody.TryGetComponent(out CharacterPanelSlot slot))
-        {
-            hoveredSlots.Add(slot);
-        }
-    }
-
-    private void OnTriggerExit2D(Collider2D collision)
-    {
-        if (collision.attachedRigidbody.TryGetComponent(out CharacterPanelSlot slot))
-        {
-            hoveredSlots.Remove(slot);
+            OnTap();
         }
     }
 }
