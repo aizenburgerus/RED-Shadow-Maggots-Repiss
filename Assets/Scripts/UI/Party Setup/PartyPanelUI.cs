@@ -1,7 +1,3 @@
-using System.Collections;
-using System.Collections.Generic;
-using System.Linq;
-using UnityEngine;
 using static Facade;
 
 public class PartyPanelUI : BaseFacePanelUI
@@ -45,27 +41,15 @@ public class PartyPanelUI : BaseFacePanelUI
         partySetup.TogglePartyStatusForMaggotAtIndex(PlayerData.Party[panelIndex]);
     }
 
-    public override void OnReleaseOverHoveredSlot()
+    protected override void OnDrop(CharacterPanelSlot slot)
     {
-        if (ClosestHoveredSlot != parentSlot)
-        {
-            switch (ClosestHoveredSlot.SlotType)
-            {
-                case CharacterPanelSlot.CharacterSlotType.Character:
-                    partySetup.TogglePartyStatusForMaggotAtIndex(PlayerData.Party[panelIndex]);
-                    break;
-                case CharacterPanelSlot.CharacterSlotType.Party:
-                    partySetup.SwapMaggotAtPartySlot(parentSlot, ClosestHoveredSlot);
-                    break;
-            }
-        }
-    }
-
-    public override void OnReleaseOverNoSlot()
-    {
-        if (PlayerData.Party[panelIndex] != -1)
+        if (!slot)
         {
             partySetup.TogglePartyStatusForMaggotAtIndex(PlayerData.Party[panelIndex]);
+        }
+        else if (slot != parentSlot && slot.SlotType == CharacterPanelSlot.CharacterSlotType.Party)
+        {
+            partySetup.SwapMaggotAtPartySlot(parentSlot, slot);
         }
     }
 }

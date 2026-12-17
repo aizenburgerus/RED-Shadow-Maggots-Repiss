@@ -1,12 +1,11 @@
-using System.Collections;
-using System.Collections.Generic;
-using System.Linq;
-using UnityEngine;
-using UnityEngine.UI;
+using System;
+using UnityEngine.EventSystems;
 using static Facade;
 
-public class CharacterPanelUI : BaseFacePanelUI
+public class CharacterPanelUI : BaseFacePanelUI, IScrollHandler
 {
+    bool IsInParty => Array.IndexOf(PlayerData.Party, PanelIndex) >= 0;
+
     public override void InitializeWithIndex(int index)
     {
         base.InitializeWithIndex(index);
@@ -32,14 +31,21 @@ public class CharacterPanelUI : BaseFacePanelUI
 
     protected override void TryStartDrag()
     {
-        if (PlayerData.Party.ToList().Contains(PanelIndex)) return;
+        if (IsInParty) return;
         base.TryStartDrag();
     }
 
-    public override void OnReleaseOverHoveredSlot()
+    protected override void OnDrop(CharacterPanelSlot slot)
     {
-        if (ClosestHoveredSlot.SlotType != CharacterPanelSlot.CharacterSlotType.Party) return;
-        partySetup.SetMaggotAtPartySlot(panelIndex, ClosestHoveredSlot);
+        if (slot && slot.SlotType == CharacterPanelSlot.CharacterSlotType.Party)
+        {
+            partySetup.SetMaggotAtPartySlot(panelIndex, slot);
+        }
+    }
+
+    public void OnScroll(PointerEventData eventData)
+    {
+        partySetup.ScrollRoster(eventData);
     }
 
     public override void OnTap()
@@ -49,7 +55,6 @@ public class CharacterPanelUI : BaseFacePanelUI
 
     protected void UpdateCharacterPanel()
     {
-        var partyList = PlayerData.Party.ToList();
-        inPartyCG.alpha = partyList.Contains(PanelIndex).ToInt();
+        inPartyCG.alpha = IsInParty.ToInt();
     }
 }
